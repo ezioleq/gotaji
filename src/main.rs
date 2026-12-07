@@ -2,6 +2,7 @@ use std::{collections::HashMap, time::Duration};
 
 mod auth;
 mod config;
+mod tasks;
 
 use anyhow::Ok;
 use oauth2::{
