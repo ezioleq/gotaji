@@ -1,0 +1,6 @@
+[OAuth]
+client_id = ""
+client_secret = ""
+
+[LLM]
+gemini_token = ""
