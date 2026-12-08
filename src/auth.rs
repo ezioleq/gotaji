@@ -1,15 +1,19 @@
-use std::{collections::HashMap, path::Path, time::Duration};
+use std::{
+    collections::HashMap,
+    path::Path,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use anyhow::Context;
 use oauth2::{
-    AuthUrl, ClientId, ClientSecret, CsrfToken, PkceCodeChallenge, RedirectUrl, Scope, TokenUrl,
-    basic::BasicClient,
+    AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, PkceCodeChallenge, RedirectUrl,
+    Scope, TokenResponse, TokenUrl, basic::BasicClient,
 };
 use tiny_http::Response;
 
 use crate::config::GoogleConfig;
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct Tokens {
     acceess_token: String,
     refresh_token: String,
@@ -48,7 +52,7 @@ pub fn authorize(config: &GoogleConfig) -> anyhow::Result<()> {
         .port();
 
     let http_url = format!("http://localhost:{port}");
-    let redirect_url = RedirectUrl::new(http_url.clone())?;
+    let redirect_url = RedirectUrl::new(http_url.to_owned())?;
 
     let client = BasicClient::new(ClientId::new(config.client_id.to_string()))
         .set_client_secret(ClientSecret::new(config.client_secret.to_string()))
@@ -85,7 +89,40 @@ pub fn authorize(config: &GoogleConfig) -> anyhow::Result<()> {
 
     println!("state: {}\ncode: {}", state.unwrap(), code.unwrap());
 
-    todo!();
+    let (Some(code), Some(state)) = (code, state) else {
+        todo!("missing, not good")
+    };
+
+    if state != crsf_token.secret() {
+        todo!("not good")
+    }
+
+    let http = oauth2::reqwest::blocking::Client::builder()
+        .redirect(oauth2::reqwest::redirect::Policy::none())
+        .build()?;
+
+    let response = client
+        .exchange_code(AuthorizationCode::new(code.to_owned()))
+        .set_pkce_verifier(pkce_verifier)
+        .request(&http)?;
+
+    let tokens = Tokens {
+        acceess_token: response.access_token().secret().to_owned(),
+        refresh_token: response
+            .refresh_token()
+            .context("Missing refresh token")?
+            .secret()
+            .to_owned(),
+        expires_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()
+            + response
+                .expires_in()
+                .context("Missing token expiration")?
+                .as_secs(),
+    };
+
+    println!("{:?}", tokens);
+
+    Ok(())
 }
 
 pub fn get_access_token() -> anyhow::Result<String> {
