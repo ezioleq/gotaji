@@ -529,6 +529,7 @@ dependencies = [
  "oauth2",
  "reqwest 0.13.5",
  "serde",
+ "serde_json",
  "tiny_http",
  "toml",
  "url",
