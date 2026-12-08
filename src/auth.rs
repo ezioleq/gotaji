@@ -13,6 +13,8 @@ use tiny_http::Response;
 
 use crate::config::GoogleConfig;
 
+const VERY_UNSAFE_TMP_PATH: &str = "/tmp/nothing_serious.json";
+
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct Tokens {
     acceess_token: String,
@@ -122,12 +124,18 @@ pub fn authorize(config: &GoogleConfig) -> anyhow::Result<()> {
 
     println!("{:?}", tokens);
 
+    tokens.save(VERY_UNSAFE_TMP_PATH)?;
+
     Ok(())
 }
 
 pub fn get_access_token() -> anyhow::Result<String> {
     // read, check/refresh, save, return
-    todo!()
+
+    let json = std::fs::read_to_string(VERY_UNSAFE_TMP_PATH)?;
+    let tokens: Tokens = serde_json::from_str(&json)?;
+
+    Ok(tokens.acceess_token)
 }
 
 fn receive_callback() {
