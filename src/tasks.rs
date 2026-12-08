@@ -32,7 +32,7 @@ struct TaskListsListParams<'a> {
 }
 
 impl TasksClient {
-    pub fn new(&self, access_token: String) -> Self {
+    pub fn new(access_token: String) -> Self {
         Self {
             http: reqwest::blocking::Client::new(),
             access_token,
