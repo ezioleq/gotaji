@@ -52,10 +52,16 @@ pub struct TasksList {
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TasksListParams<'a> {
-    max_results: u32,
+    pub max_results: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
-    page_token: Option<&'a str>,
-    show_completed: bool,
+    pub page_token: Option<&'a str>,
+    pub show_completed: bool,
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TaskTitlePatchBody {
+    pub title: String,
 }
 
 impl TasksClient {
@@ -111,5 +117,23 @@ impl TasksClient {
             .json::<TasksList>()?;
 
         Ok(response)
+    }
+
+    pub fn update_task_title(
+        &self,
+        tasklist: String,
+        task: String,
+        title: String,
+    ) -> anyhow::Result<()> {
+        let url = format!("https://tasks.googleapis.com/tasks/v1/lists/{tasklist}/tasks/{task}");
+
+        self.http
+            .patch(url)
+            .bearer_auth(&self.access_token)
+            .json(&TaskTitlePatchBody { title })
+            .send()?
+            .error_for_status()?;
+
+        Ok(())
     }
 }
