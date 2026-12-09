@@ -18,7 +18,7 @@ pub struct TaskList {
 pub struct TaskListsList {
     pub kind: String,
     pub etag: String,
-    pub next_page_token: String,
+    pub next_page_token: Option<String>,
     #[serde(default)]
     pub items: Vec<TaskList>,
 }
@@ -31,6 +31,33 @@ struct TaskListsListParams<'a> {
     page_token: Option<&'a str>,
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Task {
+    pub id: String,
+    pub title: String,
+    pub updated: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TasksList {
+    pub kind: String,
+    pub etag: String,
+    pub next_page_token: Option<String>,
+    #[serde(default)]
+    pub items: Vec<Task>,
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TasksListParams<'a> {
+    max_results: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    page_token: Option<&'a str>,
+    show_completed: bool,
+}
+
 impl TasksClient {
     pub fn new(access_token: String) -> Self {
         Self {
@@ -39,7 +66,7 @@ impl TasksClient {
         }
     }
 
-    pub fn list(
+    pub fn list_tasklists(
         &self,
         max_results: u32,
         page_token: Option<&str>,
@@ -57,6 +84,31 @@ impl TasksClient {
             .send()?
             .error_for_status()?
             .json::<TaskListsList>()?;
+
+        Ok(response)
+    }
+
+    pub fn list_tasks(
+        &self,
+        tasklist: String,
+        max_results: u32,
+        page_token: Option<&str>,
+        show_completed: bool,
+    ) -> anyhow::Result<TasksList> {
+        let url = format!("https://tasks.googleapis.com/tasks/v1/lists/{tasklist}/tasks");
+
+        let response = self
+            .http
+            .get(url)
+            .bearer_auth(&self.access_token)
+            .query(&TasksListParams {
+                max_results,
+                page_token,
+                show_completed,
+            })
+            .send()?
+            .error_for_status()?
+            .json::<TasksList>()?;
 
         Ok(response)
     }
