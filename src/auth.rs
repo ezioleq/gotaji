@@ -4,10 +4,12 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::Context;
+use anyhow::{Context, Ok};
+use colored::Colorize;
 use oauth2::{
-    AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, PkceCodeChallenge, RedirectUrl,
-    Scope, TokenResponse, TokenUrl, basic::BasicClient,
+    AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet, EndpointSet,
+    PkceCodeChallenge, RedirectUrl, RefreshToken, RevocationUrl, Scope, TokenResponse, TokenUrl,
+    basic::BasicClient,
 };
 use tiny_http::Response;
 
@@ -15,14 +17,25 @@ use crate::config::GoogleConfig;
 
 const VERY_UNSAFE_TMP_PATH: &str = "/tmp/nothing_serious.json";
 
+/// Authorization data, contains sensitive tokens.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct Tokens {
-    acceess_token: String,
+    /// JWT access token.
+    access_token: String,
+
+    /// Refresh token.
     refresh_token: String,
+
+    /// Unix-based timestamp at which the token expires (in seconds).
     expires_at: u64,
 }
 
+/// Google OAuth client with defined endpoints: auth, revocation, token.
+type GoogleOAuthClient =
+    BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointSet, EndpointSet>;
+
 impl Tokens {
+    /// Loads the saved credentials from the given path.
     pub fn load(path: impl AsRef<Path>) -> anyhow::Result<Tokens> {
         let tokens = std::fs::read_to_string(path).context("Failed to read saved credentials")?;
         let tokens: Tokens = serde_json::from_str(&tokens)?;
@@ -30,6 +43,7 @@ impl Tokens {
         Ok(tokens)
     }
 
+    /// Writes the credentials to the given path.
     pub fn save(&self, path: impl AsRef<Path>) -> anyhow::Result<()> {
         let json = serde_json::to_string_pretty(self)?;
 
@@ -38,9 +52,6 @@ impl Tokens {
 }
 
 pub fn authorize(config: &GoogleConfig) -> anyhow::Result<()> {
-    const AUTH_URI: &str = "https://accounts.google.com/o/oauth2/auth";
-    const TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
-
     const GOOGLE_TASKS_AUTH_SCOPE: &str = "https://www.googleapis.com/auth/tasks";
 
     const SOCKET_ADDR: &str = "127.0.0.1:0";
@@ -56,11 +67,7 @@ pub fn authorize(config: &GoogleConfig) -> anyhow::Result<()> {
     let http_url = format!("http://localhost:{port}");
     let redirect_url = RedirectUrl::new(http_url.to_owned())?;
 
-    let client = BasicClient::new(ClientId::new(config.client_id.to_string()))
-        .set_client_secret(ClientSecret::new(config.client_secret.to_string()))
-        .set_auth_uri(AuthUrl::new(AUTH_URI.to_string()).unwrap())
-        .set_token_uri(TokenUrl::new(TOKEN_URI.to_string()).unwrap())
-        .set_redirect_uri(redirect_url);
+    let client = create_oauth_client(&config.client_id, &config.client_secret, Some(redirect_url))?;
 
     let (pkce_challange, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
 
@@ -71,8 +78,9 @@ pub fn authorize(config: &GoogleConfig) -> anyhow::Result<()> {
         .url();
 
     println!(
-        "Browse to {} and authorize connection to continue...",
-        auth_url
+        "{} {} and authorize connection to continue...",
+        "Browse to".bold(),
+        auth_url.to_string().underline()
     );
 
     let request = http
@@ -99,9 +107,7 @@ pub fn authorize(config: &GoogleConfig) -> anyhow::Result<()> {
         todo!("not good")
     }
 
-    let http = oauth2::reqwest::blocking::Client::builder()
-        .redirect(oauth2::reqwest::redirect::Policy::none())
-        .build()?;
+    let http = create_redirect_client()?;
 
     let response = client
         .exchange_code(AuthorizationCode::new(code.to_owned()))
@@ -109,7 +115,7 @@ pub fn authorize(config: &GoogleConfig) -> anyhow::Result<()> {
         .request(&http)?;
 
     let tokens = Tokens {
-        acceess_token: response.access_token().secret().to_owned(),
+        access_token: response.access_token().secret().to_owned(),
         refresh_token: response
             .refresh_token()
             .context("Missing refresh token")?
@@ -135,13 +141,52 @@ pub fn get_access_token() -> anyhow::Result<String> {
     let json = std::fs::read_to_string(VERY_UNSAFE_TMP_PATH)?;
     let tokens: Tokens = serde_json::from_str(&json)?;
 
-    Ok(tokens.acceess_token)
+    Ok(tokens.access_token)
+}
+
+fn create_redirect_client() -> anyhow::Result<oauth2::reqwest::blocking::Client> {
+    let http = oauth2::reqwest::blocking::Client::builder()
+        .redirect(oauth2::reqwest::redirect::Policy::none())
+        .build()?;
+
+    Ok(http)
+}
+
+fn create_oauth_client(
+    client_id: &str,
+    client_secret: &str,
+    redirect_url: Option<RedirectUrl>,
+) -> anyhow::Result<GoogleOAuthClient> {
+    const AUTH_URI: &str = "https://accounts.google.com/o/oauth2/auth";
+    const TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
+    const REOVKE_URL: &str = "https://oauth2.googleapis.com/revoke";
+
+    let mut client = BasicClient::new(ClientId::new(client_id.to_string()))
+        .set_client_secret(ClientSecret::new(client_secret.to_string()))
+        .set_auth_uri(AuthUrl::new(AUTH_URI.to_string())?)
+        .set_token_uri(TokenUrl::new(TOKEN_URI.to_string())?)
+        .set_revocation_url(RevocationUrl::new(REOVKE_URL.to_string())?);
+
+    if let Some(redirect_url) = redirect_url {
+        client = client.set_redirect_uri(redirect_url);
+    }
+
+    Ok(client)
 }
 
 fn receive_callback() {
     todo!()
 }
 
-fn refresh_tokens() {
+fn refresh_tokens(config: &GoogleConfig) -> anyhow::Result<()> {
+    let refresh_token = RefreshToken::new("test".to_string());
+    let http = create_redirect_client()?;
+
+    let client = create_oauth_client(&config.client_id, &config.client_secret, None)?;
+    let response = client
+        .exchange_refresh_token(&refresh_token)
+        .request(&http)?;
+
+    // save tokens to tokens file, check refresh for None
     todo!()
 }
