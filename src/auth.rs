@@ -7,9 +7,9 @@ use std::{
 use anyhow::{Context, Ok};
 use colored::Colorize;
 use oauth2::{
-    AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet, EndpointSet,
-    PkceCodeChallenge, RedirectUrl, RefreshToken, RevocationUrl, Scope, TokenResponse, TokenUrl,
-    basic::BasicClient,
+    AccessToken, AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet,
+    EndpointSet, PkceCodeChallenge, RedirectUrl, RefreshToken, RevocationUrl, Scope, TokenResponse,
+    TokenUrl, basic::BasicClient,
 };
 use tiny_http::Response;
 
@@ -24,10 +24,10 @@ struct Tokens {
     access_token: String,
 
     /// Refresh token.
-    refresh_token: String,
+    refresh_token: Option<String>,
 
     /// Unix-based timestamp at which the token expires (in seconds).
-    expires_at: u64,
+    expires_at: Option<u64>,
 }
 
 /// Google OAuth client with defined endpoints: auth, revocation, token.
@@ -35,6 +35,30 @@ type GoogleOAuthClient =
     BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointSet, EndpointSet>;
 
 impl Tokens {
+    /// Constructs a new credentials set.
+    pub fn new(
+        access_token: &AccessToken,
+        refresh_token: Option<&RefreshToken>,
+        expires_in: Option<Duration>,
+    ) -> anyhow::Result<Self> {
+        Ok(Tokens {
+            access_token: access_token.secret().to_owned(),
+            refresh_token: refresh_token.map(|r| r.secret().to_owned()),
+            expires_at: expires_in
+                .map(|e| -> anyhow::Result<u64> {
+                    Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() + e.as_secs())
+                })
+                .transpose()?,
+        })
+    }
+
+    /// Updates the credentials with updated information.
+    pub fn update(&mut self, tokens: Tokens) {
+        self.access_token = tokens.access_token;
+        self.refresh_token = tokens.refresh_token.or(self.refresh_token.take());
+        self.expires_at = tokens.expires_at;
+    }
+
     /// Loads the saved credentials from the given path.
     pub fn load(path: impl AsRef<Path>) -> anyhow::Result<Tokens> {
         let tokens = std::fs::read_to_string(path).context("Failed to read saved credentials")?;
@@ -114,19 +138,11 @@ pub fn authorize(config: &GoogleConfig) -> anyhow::Result<()> {
         .set_pkce_verifier(pkce_verifier)
         .request(&http)?;
 
-    let tokens = Tokens {
-        access_token: response.access_token().secret().to_owned(),
-        refresh_token: response
-            .refresh_token()
-            .context("Missing refresh token")?
-            .secret()
-            .to_owned(),
-        expires_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()
-            + response
-                .expires_in()
-                .context("Missing token expiration")?
-                .as_secs(),
-    };
+    let tokens = Tokens::new(
+        response.access_token(),
+        response.refresh_token(),
+        response.expires_in(),
+    )?;
 
     println!("{:?}", tokens);
 
@@ -144,14 +160,7 @@ pub fn get_access_token() -> anyhow::Result<String> {
     Ok(tokens.access_token)
 }
 
-fn create_redirect_client() -> anyhow::Result<oauth2::reqwest::blocking::Client> {
-    let http = oauth2::reqwest::blocking::Client::builder()
-        .redirect(oauth2::reqwest::redirect::Policy::none())
-        .build()?;
-
-    Ok(http)
-}
-
+/// Creates a new OAuth client for Google.
 fn create_oauth_client(
     client_id: &str,
     client_secret: &str,
@@ -174,11 +183,16 @@ fn create_oauth_client(
     Ok(client)
 }
 
-fn receive_callback() {
-    todo!()
+/// Creates a new OAuth HTTP client with redirect policy of none.
+fn create_redirect_client() -> anyhow::Result<oauth2::reqwest::blocking::Client> {
+    let http = oauth2::reqwest::blocking::Client::builder()
+        .redirect(oauth2::reqwest::redirect::Policy::none())
+        .build()?;
+
+    Ok(http)
 }
 
-fn refresh_tokens(config: &GoogleConfig) -> anyhow::Result<()> {
+fn refresh_tokens(config: &GoogleConfig, tokens: &mut Tokens) -> anyhow::Result<()> {
     let refresh_token = RefreshToken::new("test".to_string());
     let http = create_redirect_client()?;
 
@@ -187,6 +201,13 @@ fn refresh_tokens(config: &GoogleConfig) -> anyhow::Result<()> {
         .exchange_refresh_token(&refresh_token)
         .request(&http)?;
 
+    let refreshed = Tokens::new(
+        response.access_token(),
+        response.refresh_token(),
+        response.expires_in(),
+    )?;
+
     // save tokens to tokens file, check refresh for None
+    tokens.update(refreshed);
     todo!()
 }
