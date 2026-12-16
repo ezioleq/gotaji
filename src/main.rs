@@ -18,18 +18,18 @@ fn main() -> anyhow::Result<()> {
     let client = tasks::TasksClient::new(access_token);
     let tasklists = client.list_tasklists(10, None)?;
 
-    let tasklist = tasklists.items.get(0).unwrap();
-    let tasks = client.list_tasks(tasklist.id.to_owned(), 10, None, false)?;
+    // let tasklist = tasklists.items.get(0).unwrap();
+    // let tasks = client.list_tasks(tasklist.id.to_owned(), 10, None, false)?;
 
-    let task = tasks.items.get(0).unwrap();
+    // let task = tasks.items.get(0).unwrap();
 
-    client.update_task_title(
-        tasklist.id.to_string(),
-        task.id.to_string(),
-        format!("{}#", task.title),
-    )?;
+    // client.update_task_title(
+    //     tasklist.id.to_string(),
+    //     task.id.to_string(),
+    //     format!("{}#", task.title),
+    // )?;
 
-    println!("{:?}", tasks);
+    // println!("{:?}", tasks);
 
     Ok(())
 }
