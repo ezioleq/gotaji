@@ -101,10 +101,14 @@ pub fn authorize(config: &GoogleConfig) -> anyhow::Result<()> {
         .set_pkce_challenge(pkce_challange)
         .url();
 
+    _ = open::that(auth_url.to_string()).ok();
+
     println!(
-        "{} {} and authorize connection to continue...",
-        "Browse to".bold(),
-        auth_url.to_string().underline()
+        "{} {} {}\n{}",
+        "Authorize".white(),
+        "gotaji".bold().green(),
+        "with your Google account to continue...".white(),
+        auth_url.to_string().dimmed()
     );
 
     let request = http
