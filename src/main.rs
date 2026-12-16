@@ -4,7 +4,7 @@ mod tasks;
 
 use std::path::PathBuf;
 
-use crate::config::Config;
+use crate::{auth::CredentialsManager, config::Config};
 
 use anyhow::Ok;
 use clap::{Parser, Subcommand};
@@ -60,9 +60,11 @@ fn main() -> anyhow::Result<()> {
     // TODO: Write default config file if not set and doesn't exist
     let config = Config::load(config_path)?;
 
+    let cred_man = CredentialsManager::new(config.google, credentials_path);
+
     match args.command {
-        Commands::Auth => auth::authorize(&config.google)?,
-        Commands::Status => {}
+        Commands::Auth => cred_man.authorize()?,
+        Commands::Status => cred_man.status()?,
         Commands::Run { dry_run } => {
             debug!("Running dry: {}", dry_run);
         }

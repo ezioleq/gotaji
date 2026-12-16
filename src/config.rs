@@ -4,7 +4,7 @@ use anyhow::Context;
 use directories::ProjectDirs;
 
 /// Application's user facing configuration
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 pub struct Config {
     /// Set up Google authorization
     pub google: GoogleConfig,
@@ -13,7 +13,7 @@ pub struct Config {
 }
 
 /// Google authorization configuration.
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 pub struct GoogleConfig {
     /// OAuth2 client identifier.
     pub client_id: String,
@@ -22,7 +22,7 @@ pub struct GoogleConfig {
 }
 
 /// Gemini access and behavior configuration.
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 pub struct GeminiConfig {
     /// Gemini access token.
     pub gemini_token: String,
