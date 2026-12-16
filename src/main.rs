@@ -57,6 +57,7 @@ fn main() -> anyhow::Result<()> {
     debug!("Config path: {}", config_path.display());
     debug!("Credentials path: {}", credentials_path.display());
 
+    // TOOD: Write default config file if not set and doesn't exist
     let config = Config::load(config_path)?;
 
     match args.command {

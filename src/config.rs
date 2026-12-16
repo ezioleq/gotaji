@@ -33,10 +33,22 @@ pub struct GeminiConfig {
 }
 
 impl Config {
+    pub fn new() -> Self {
+        Config {
+            google: GoogleConfig {
+                client_id: "".to_string(),
+                client_secret: "".to_string(),
+            },
+            gemini: GeminiConfig {
+                gemini_token: "".to_string(),
+                model: "".to_string(),
+                prompt: "".to_string(),
+            },
+        }
+    }
+
     /// Loads the configuration from the given path.
     pub fn load(path: impl AsRef<Path>) -> Result<Config, anyhow::Error> {
-        // check if exists, create default
-
         let config =
             std::fs::read_to_string(path).context("Failed to read the configuration file")?;
 
