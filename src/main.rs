@@ -64,9 +64,12 @@ fn main() -> anyhow::Result<()> {
 
     match args.command {
         Commands::Auth => cred_man.authorize()?,
-        Commands::Status => cred_man.status()?,
+        Commands::Status => _ = cred_man.is_token_valid()?,
         Commands::Run { dry_run } => {
-            debug!("Running dry: {}", dry_run);
+            debug!("Is dry run?: {}", dry_run);
+
+            _ = cred_man.get_access_token()?;
+            _ = cred_man.is_token_valid()?;
         }
     }
 

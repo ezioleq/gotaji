@@ -7,6 +7,7 @@ use std::{
 
 use anyhow::{Context, Ok};
 use colored::Colorize;
+use log::debug;
 use oauth2::{
     AccessToken, AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet,
     EndpointSet, PkceCodeChallenge, RedirectUrl, RefreshToken, RevocationUrl, Scope, TokenResponse,
@@ -84,7 +85,6 @@ impl Tokens {
 pub struct CredentialsManager {
     google_config: GoogleConfig,
     credentials_path: PathBuf,
-    tokens: Option<Tokens>,
 }
 
 impl CredentialsManager {
@@ -92,7 +92,6 @@ impl CredentialsManager {
         CredentialsManager {
             google_config: google_config,
             credentials_path: credentials_path.as_ref().to_path_buf(),
-            tokens: None,
         }
     }
 
@@ -175,17 +174,34 @@ impl CredentialsManager {
     }
 
     pub fn get_access_token(&self) -> anyhow::Result<String> {
-        let json = std::fs::read_to_string(self.credentials_path.as_path())?;
-        let tokens: Tokens = serde_json::from_str(&json)?;
+        if !self.is_token_valid()? {
+            debug!("Access token is invalid, trying to refresh...");
+            self.refresh_tokens()?;
+        }
+
+        let tokens = Tokens::load(self.credentials_path.as_path())?;
 
         Ok(tokens.access_token)
     }
 
-    pub fn status(&self) -> anyhow::Result<()> {
-        let json = std::fs::read_to_string(self.credentials_path.as_path())?;
-        let tokens: Tokens = serde_json::from_str(&json)?;
-
+    pub fn is_token_valid(&self) -> anyhow::Result<bool> {
+        let tokens = Tokens::load(self.credentials_path.as_path())?;
         let http = reqwest::blocking::Client::new();
+
+        // TODO: Not sure about these checks, gotta think this through
+        // if let Some(exp_time) = tokens.expires_at
+        //     && exp_time > SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()
+        // {
+        //     debug!("Token's expiration time not passed yet");
+
+        //     println!(
+        //         "Saved token is {} {}",
+        //         "GOOD".bold().green(),
+        //         "(probably, not expired)".dimmed()
+        //     );
+
+        //     return Ok(true);
+        // }
 
         #[derive(Serialize)]
         struct TokenInfoBody {
@@ -199,7 +215,9 @@ impl CredentialsManager {
             })
             .send()?;
 
-        if response.status().is_success() {
+        let is_success = response.status().is_success();
+
+        if is_success {
             println!(
                 "Saved token is {} {}",
                 "GOOD".bold().green(),
@@ -213,11 +231,18 @@ impl CredentialsManager {
             )
         }
 
-        Ok(())
+        Ok(is_success)
     }
 
     fn refresh_tokens(&self) -> anyhow::Result<()> {
-        let refresh_token = RefreshToken::new("test".to_string());
+        let mut tokens = Tokens::load(self.credentials_path.as_path())?;
+
+        let refresh_token = RefreshToken::new(
+            tokens
+                .refresh_token
+                .clone()
+                .context("Missing refresh token")?,
+        );
         let http = self.create_redirect_client()?;
 
         let client = self.create_oauth_client(None)?;
@@ -231,9 +256,10 @@ impl CredentialsManager {
             response.expires_in(),
         )?;
 
-        // save tokens to tokens file, check refresh for None
-        // tokens.update(refreshed);
-        todo!()
+        tokens.update(refreshed);
+        tokens.save(self.credentials_path.as_path())?;
+
+        Ok(())
     }
 
     /// Creates a new OAuth client for Google.
