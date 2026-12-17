@@ -4,7 +4,11 @@ mod tasks;
 
 use std::path::PathBuf;
 
-use crate::{auth::CredentialsManager, config::Config};
+use crate::{
+    auth::CredentialsManager,
+    config::Config,
+    tasks::{TaskList, TasksClient},
+};
 
 use anyhow::Ok;
 use clap::{Parser, Subcommand};
@@ -65,12 +69,7 @@ fn main() -> anyhow::Result<()> {
     match args.command {
         Commands::Auth => cred_man.authorize()?,
         Commands::Status => _ = cred_man.is_token_valid()?,
-        Commands::Run { dry_run } => {
-            debug!("Is dry run?: {}", dry_run);
-
-            _ = cred_man.get_access_token()?;
-            _ = cred_man.is_token_valid()?;
-        }
+        Commands::Run { dry_run } => do_work(dry_run, &cred_man)?,
     }
 
     // ---
@@ -81,6 +80,35 @@ fn main() -> anyhow::Result<()> {
 
     // let client = tasks::TasksClient::new(access_token);
     // let tasklists = client.list_tasklists(10, None)?;
+
+    Ok(())
+}
+
+// a very dumb name for a method, but I've seen *serious* codebases with such flowers
+// gotta change it in the future
+fn do_work(dry_run: bool, cred_man: &CredentialsManager) -> anyhow::Result<()> {
+    debug!("Is dry run?: {}", dry_run);
+
+    let access_token = cred_man.get_access_token()?;
+    let tasks_client = TasksClient::new(access_token);
+
+    let mut task_lists: Vec<TaskList> = vec![];
+    let mut page_token: Option<String> = None;
+
+    loop {
+        let mut list = tasks_client.list_tasklists(10, page_token.as_ref().map(|v| v.as_str()))?; // what is going on
+        page_token = list.next_page_token;
+
+        task_lists.append(&mut list.items);
+
+        if page_token.is_none() {
+            break;
+        }
+    }
+
+    for list in task_lists {
+        println!("- {} - {}", list.id.to_string(), list.title.to_string())
+    }
 
     Ok(())
 }
