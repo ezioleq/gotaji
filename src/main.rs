@@ -13,6 +13,7 @@ use crate::{
 use anyhow::Ok;
 use clap::{Parser, Subcommand};
 use log::debug;
+use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Debug, Parser)]
 #[command(version)]
@@ -108,10 +109,6 @@ fn do_work(dry_run: bool, cred_man: &CredentialsManager) -> anyhow::Result<()> {
         }
     }
 
-    for list in &task_lists {
-        println!("- {} - {}", list.id.to_string(), list.title.to_string())
-    }
-
     // Get tasks
 
     let mut tasks: Vec<Task> = vec![];
@@ -136,8 +133,16 @@ fn do_work(dry_run: bool, cred_man: &CredentialsManager) -> anyhow::Result<()> {
     }
 
     for task in &tasks {
+        if is_prefixed(&task.title) {
+            continue;
+        }
+
         println!("- {} - {}", task.id.to_string(), task.title.to_string());
     }
 
     Ok(())
+}
+
+fn is_prefixed(s: &str) -> bool {
+    s.graphemes(true).next().and_then(emojis::get).is_some()
 }
