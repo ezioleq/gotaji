@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use crate::{
     auth::CredentialsManager,
     config::Config,
-    tasks::{TaskList, TasksClient},
+    tasks::{Task, TaskList, TasksClient},
 };
 
 use anyhow::Ok;
@@ -92,6 +92,8 @@ fn do_work(dry_run: bool, cred_man: &CredentialsManager) -> anyhow::Result<()> {
     let access_token = cred_man.get_access_token()?;
     let tasks_client = TasksClient::new(access_token);
 
+    // Get task lists
+
     let mut task_lists: Vec<TaskList> = vec![];
     let mut page_token: Option<String> = None;
 
@@ -106,8 +108,35 @@ fn do_work(dry_run: bool, cred_man: &CredentialsManager) -> anyhow::Result<()> {
         }
     }
 
-    for list in task_lists {
+    for list in &task_lists {
         println!("- {} - {}", list.id.to_string(), list.title.to_string())
+    }
+
+    // Get tasks
+
+    let mut tasks: Vec<Task> = vec![];
+
+    for list in &task_lists {
+        let mut page_token: Option<String> = None;
+        loop {
+            let mut tasks_page = tasks_client.list_tasks(
+                list.id.to_string(),
+                20,
+                page_token.as_ref().map(|v| v.as_str()),
+                false,
+            )?;
+            page_token = tasks_page.next_page_token;
+
+            tasks.append(&mut tasks_page.items);
+
+            if page_token.is_none() {
+                break;
+            }
+        }
+    }
+
+    for task in &tasks {
+        println!("- {} - {}", task.id.to_string(), task.title.to_string());
     }
 
     Ok(())
